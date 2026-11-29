@@ -85,10 +85,11 @@ function setSt(t){$('st').textContent=t;$('st').style.display=t?'block':'none'}
 function render(){
   $('pl').textContent=players;
   $('who').textContent=plist.length?'Dabei: '+plist.map(p=>p.name).join(', '):'';
+  items.forEach(i=>{if(i.tier)delete rev[i.id]});
   const cur=items.find(i=>!i.tier);
   if(cur){
     const vs=ballots.filter(b=>b.item===cur.id);
-    if(vs.length>=players&&!fin[cur.id])finalize(cur,vs);
+    if(vs.length>=players&&!rev[cur.id]&&!fin[cur.id])startReveal(cur);
   }
   const c=$('cur');c.replaceChildren();
   if(!cur){
@@ -98,11 +99,11 @@ function render(){
     c.append(h('div','mut','Aktuelles Pokémon'),h('div','cur',cur.name));
     if(cur.dex){const im=document.createElement('img');im.src='sprites/'+cur.dex+'.png';im.alt=cur.name;im.className='sp';c.append(im)}
     if(cur.dex){c.append(h('div','mut','#'+cur.dex+' · Gen '+cur.gen+' · '+(cur.kind==='M'?'Mysteriös':'Legendär')));if(TY[cur.dex]){const tb=h('div');TY[cur.dex].split('').forEach(k=>{const s=h('span','ty',TN[k]);s.style.background=TC[k];tb.append(s)});c.append(tb)}if(DS[cur.dex]){const p=h('div',null,DS[cur.dex]);p.style.margin='0 0 8px';c.append(p)}const a=h('a','dex');const ic=h('span');ic.style.display='inline-flex';ic.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="3" fill="#d32f2f" stroke="#1c1c1e" stroke-width="1.5"/><circle cx="8" cy="7" r="2.4" fill="#4fc3f7" stroke="#fff" stroke-width="1"/><rect x="6" y="12" width="12" height="6" rx="1" fill="#c8e6c9" stroke="#1c1c1e" stroke-width="1"/></svg>';a.append(ic,h('span',null,'Pokédex-Eintrag lesen'));a.href='https://www.pokewiki.de/index.php?search='+encodeURIComponent(cur.name)+'&go=Go';a.target='_blank';a.rel='noopener';c.append(a)}
-    c.append(h('div','vh','Abstimmen: In welches Tier gehört es?'));const t=h('div','tiers');
+    if(rev[cur.id]){showReveal(c,cur,vs)}else{c.append(h('div','vh','Abstimmen: In welches Tier gehört es?'));const t=h('div','tiers');
     TIERS.forEach(k=>{const b=h('button','tb'+(mine&&mine.tier===k?' sel':''),k);b.style.background=COL[k];b.onclick=()=>vote(cur.id,k);t.append(b)});
     c.append(t);
     c.append(h('div','mut',vs.length+' von '+players+' abgestimmt'+(vs.length?': '+vs.map(b=>b.name).join(', '):'')));
-    if(vs.length){const b=h('button','sm','Jetzt auswerten');b.style.marginTop='8px';b.onclick=()=>finalize(cur,vs,true);c.append(b)}
+    if(vs.length){const b=h('button','sm','Jetzt auswerten');b.style.marginTop='8px';b.onclick=()=>{startReveal(cur);render()};c.append(b)}}
   }
   const mv=$('mv'),mi=items.find(i=>i.id===moving&&i.tier);mv.replaceChildren();mv.hidden=!mi;
   if(mi){mv.append(h('div',null,'Verschieben: '+mi.name));const r=h('div','tiers');TIERS.forEach(k=>{const b=h('button','tb'+(mi.tier===k?' sel':''),k);b.style.background=COL[k];b.onclick=()=>{moving=null;db.doc('items/'+mi.id).update({tier:k}).catch(()=>{})};r.append(b)});mv.append(r);const q1=h('button','sm','Zurück in die Warteschlange');q1.onclick=()=>{moving=null;requeue(mi)};const c1=h('button','sm','Abbrechen');c1.onclick=()=>{moving=null;render()};const rr=h('div','row');rr.style.marginTop='8px';const lb=h('button','sm','◀ Weiter vorne'),rb=h('button','sm','Weiter hinten ▶');lb.onclick=()=>shift(mi,-1);rb.onclick=()=>shift(mi,1);rr.append(lb,rb,q1,c1);mv.append(rr)}
@@ -139,15 +140,29 @@ function shift(it,d){
   db.doc('items/'+o.id).update({rank:a===b?a-d*0.5:a}).catch(()=>{});
 }
 function vote(id,t){if(!db)return;db.doc('ballots/'+id+'_'+uid).set({item:id,uid:uid,name:myName(),tier:t}).catch(()=>setSt('Stimme konnte nicht gespeichert werden. Hast du Schreibrechte?'))}
+const rev={};
+function startReveal(cur){
+  if(rev[cur.id])return;rev[cur.id]=1;
+  setTimeout(()=>{const c2=items.find(i=>i.id===cur.id);if(!c2||c2.tier)return;const v=ballots.filter(b=>b.item===cur.id);if(v.length)finalize(c2,v)},5000);
+}
+function showReveal(c,cur,vs){
+  c.append(h('div','vh','Ergebnis'));
+  const rowv=h('div','row');
+  vs.forEach(b=>{const p=h('div');p.style.textAlign='center';const t=h('div',null,b.tier);t.style.cssText='width:48px;height:48px;font-size:20px;font-weight:800;color:#1c1c1e;display:flex;align-items:center;justify-content:center;border-radius:10px;margin:0 auto 4px;background:'+COL[b.tier];p.append(t,h('div','mut',b.name));rowv.append(p)});
+  c.append(rowv);
+  const avg=vs.reduce((s,b)=>s+VAL[b.tier],0)/vs.length;
+  const r=TIERS.find(k=>VAL[k]===Math.round(avg))||'B';
+  const res=h('div','cur','Landet in Tier '+r);res.style.marginTop='12px';c.append(res);
+}
 function finalize(cur,vs,force){
   if(!db||!vs.length)return;fin[cur.id]=1;
   const avg=vs.reduce((s,b)=>s+VAL[b.tier],0)/vs.length,v=Math.round(avg);
   const tier=TIERS.find(k=>VAL[k]===v)||'B';
-  db.doc('items/'+cur.id).update({tier:tier,result:vs.map(b=>b.name+': '+b.tier).join(' · ')}).catch(()=>{delete fin[cur.id]});
+  db.doc('items/'+cur.id).update({tier:tier,result:vs.map(b=>b.name+': '+b.tier).join(' · ')}).catch(()=>{delete fin[cur.id];delete rev[cur.id];render()});
 }
 async function requeue(i){
   if(!db)return;
-  try{await Promise.all(ballots.filter(b=>b.item===i.id).map(b=>db.doc('ballots/'+b.id).delete()));delete fin[i.id];await db.doc('items/'+i.id).update({tier:null,result:''})}catch(e){}
+  try{await Promise.all(ballots.filter(b=>b.item===i.id).map(b=>db.doc('ballots/'+b.id).delete()));delete fin[i.id];delete rev[i.id];await db.doc('items/'+i.id).update({tier:null,result:''})}catch(e){}
 }
 function remove(i){if(!db)return;db.doc('items/'+i.id).delete().catch(()=>{});ballots.filter(b=>b.item===i.id).forEach(b=>db.doc('ballots/'+b.id).delete().catch(()=>{}))}
 function addItem(){
